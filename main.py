@@ -1,6 +1,7 @@
 import pandas as pd
 import time
 import matrix_completion as mc
+import tgnn
 
 # optional GRU (Step 4). if session_gru/torch aren’t available, we’ll skip it gracefully.
 try:
@@ -135,9 +136,25 @@ def main():
         for i, (item_id, score) in enumerate(gru_candidates[:10]):
             print(f"  {i+1}. Item: {item_id}, Score: {score:.3f}")
     
-    # --- Get candidates from T-GNN (Future) ---
-    # print(f"[Main] Generating {N_CANDIDATES} candidates from T-GNN model...")
-    # tgnn_candidates = tgnn.get_top_n_candidates(tgnn_model, test_user, n=N_CANDIDATES)
+    # --- Get candidates from T-GNN ---
+    print("[Main] Calling T-GNN module...")
+    try:
+        tgnn_model = tgnn.train_tgnn_model(df_train, user_col=USER_COL, item_col=ITEM_COL, rating_col=RATING_COL)
+        print("[Main] T-GNN model training complete.")
+    except Exception as e:
+        print(f"[Main] T-GNN training failed: {e}")
+        tgnn_model = None
+    print(f"[Main] Generating {N_CANDIDATES} candidates from T-GNN model...")
+    if tgnn_model is not None:
+        tgnn_candidates = tgnn.get_top_n_candidates(tgnn_model, test_user, n=N_CANDIDATES)
+        if tgnn_candidates:
+            print("[Main] Top 10 T-GNN candidates:")
+            for i, (item_id, score) in enumerate(tgnn_candidates[:10]):
+                print(f"  {i+1}. Item: {item_id}, Score: {score:.3f}")
+        else:
+            print(f"[Main] No T-GNN candidates for user {test_user}.")
+    else:
+        print("[Main] Skipping T-GNN candidate generation: model not available.")
 
     # --- 6. STAGE 1 Aggregation (Future) ---
     # print("\n[Main] Aggregating all candidates...")
