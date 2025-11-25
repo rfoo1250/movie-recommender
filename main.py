@@ -11,6 +11,13 @@ except Exception as e:
     print("[Main] GRU disabled:", e)
     HAVE_GRU = False
 
+try:
+    import neumf as neu
+    HAVE_NEU = True
+except Exception as e:
+    print("[Main] NeuMF disabled:", e)
+    HAVE_NEU = False
+
 
 def main():
     """
@@ -95,7 +102,7 @@ def main():
         gru_state = sgru.train_gru_model(
             df_train,
             user_col=USER_COL, item_col=ITEM_COL, time_col="timestamp",
-            max_len=50, emb_dim=64, hidden_dim=128, batch_size=256, epochs=3, lr=1e-3, device="cpu"
+            max_len=40, emb_dim=64, hidden_dim=128, batch_size=128, epochs=3, lr=1e-3, device="cpu"
         )
         print(f"[Main] GRU model trained in {time.time()-start:.1f}s.")
     else:
@@ -104,6 +111,23 @@ def main():
             print("[Main] Skipping GRU: module not available.")
         elif "timestamp" not in df_train.columns:
             print("[Main] Skipping GRU: 'timestamp' column missing.")
+
+    # 4c. NeuMF (Step 5)
+    print("[Main] Training NeuMF model (Step 5)...")
+    start = time.time()
+    if HAVE_NEU and ("timestamp" in df_train.columns):
+        neumf_model = neu.train_neumf_model(
+            df_train,
+            user_col=USER_COL, item_col=ITEM_COL, time_col="timestamp"
+            )
+        print(f"[Main] NeuMF model trained in {time.time()-start:.1f}s.")
+    else:
+        neumf_model = None
+        if not HAVE_NEU:
+            print("[Main] Skipping NeuMF: module not available.")
+        elif "timestamp" not in df_train.columns:
+            print("[Main] Skipping NeuMF: 'timestamp' column missing.")
+
 
     # --- 5. Run Example: Generate Candidates for a Test User ---
     print("\n--- Example: Generating Candidates for One User ---")
@@ -157,15 +181,30 @@ def main():
         print("[Main] Skipping T-GNN candidate generation: model not available.")
 
     # --- 6. STAGE 1 Aggregation (Future) ---
-    # print("\n[Main] Aggregating all candidates...")
-    # combined_candidates = set(c[0] for c in svd_candidates)
-    # combined_candidates.update(c[0] for c in gru_candidates)
-    # combined_candidates.update(c[0] for c in tgnn_candidates)
-    # print(f"[Main] Total unique candidates for re-ranking: {len(combined_candidates)}")
+    print("\n[Main] Aggregating all candidates...")
+    combined_candidates = set(c[0] for c in svd_candidates)
+    combined_candidates.update(c[0] for c in gru_candidates)
+    combined_candidates.update(c[0] for c in tgnn_candidates)
+    print(f"[Main] Total unique candidates for re-ranking: {len(combined_candidates)}")
 
     # --- 7. STAGE 2: Re-Ranking (Future) ---
-    # print("\n--- STAGE 2: Re-Ranking ---")
-    # print("[Main] Calling Re-Ranking (NCF) module...")
+    print("\n--- STAGE 2: Re-Ranking ---")
+    print("[Main] Calling Re-Ranking (NeuMF) module...")
+
+    final_ranking = neu.rerank_for_user(
+        user_id=test_user,
+        svd_candidates=svd_candidates,
+        gru_candidates=gru_candidates,
+        tgnn_candidates=tgnn_candidates,
+        artifacts=neumf_model,
+        device="cpu",
+        top_k=10
+    )
+
+    print("Final NeuMF-reranked recommendations:")
+    for item, score in final_ranking:
+        print(item, score)
+
     # ncf_model = ncf.load_ncf_model()
     # final_recommendations = ncf.re_rank(ncf_model, test_user, list(combined_candidates))
     
